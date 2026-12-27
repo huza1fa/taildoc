@@ -50,7 +50,7 @@ func TestMatchScorePrefersExactAndSubstringMatches(t *testing.T) {
 }
 
 func TestCompletionScriptsMentionNewNavigationCommands(t *testing.T) {
-	for _, script := range []string{bashCompletion, zshCompletion, fishCompletion} {
+	for _, script := range []string{bashCompletion, zshCompletion, fishCompletion, powershellCompletion} {
 		for _, command := range []string{"find", "show", "doctor", "watch"} {
 			if !strings.Contains(script, command) {
 				t.Fatalf("completion script missing %q command", command)

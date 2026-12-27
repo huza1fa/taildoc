@@ -53,3 +53,22 @@ func TestAuditExitCodes(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditFailsOnMissingAccessRules(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		tn   *tailnet.Tailnet
+		want int
+	}{
+		{"no rules allows everything", &tailnet.Tailnet{}, 3},
+		{"explicit empty rules deny everything", &tailnet.Tailnet{HasAccessRules: true}, 0},
+	} {
+		path := filepath.Join(t.TempDir(), "snapshot.json")
+		if err := snapshot.Save(c.tn, path); err != nil {
+			t.Fatal(err)
+		}
+		if got := Run([]string{"audit", "--snapshot", path, "--fail-on", "high"}); got != c.want {
+			t.Errorf("%s: exit = %d, want %d", c.name, got, c.want)
+		}
+	}
+}

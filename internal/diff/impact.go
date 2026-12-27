@@ -64,7 +64,7 @@ func AccessImpact(ctx context.Context, oldT, newT *tailnet.Tailnet, opts ImpactO
 	if opts.MaxEvaluations <= 0 {
 		opts.MaxEvaluations = 1000000
 	}
-	intervals := impactIntervals(oldT, newT)
+	intervals := PortIntervals(oldT, newT)
 	if opts.Port != "" {
 		ranges := policy.PortRanges(opts.Port)
 		if len(ranges) != 1 || ranges[0][0] != ranges[0][1] {
@@ -330,7 +330,9 @@ func classPairs(class map[string]int, sources, destinations []string) int64 {
 	return distinct(sources) * distinct(destinations)
 }
 
-func impactIntervals(ts ...*tailnet.Tailnet) [][2]int {
+// PortIntervals splits all ports at every rule boundary. Within an interval,
+// every port gets the same policy answer.
+func PortIntervals(ts ...*tailnet.Tailnet) [][2]int {
 	bounds := map[int]bool{0: true, 65536: true}
 	add := func(spec string) {
 		for _, r := range policy.PortRanges(spec) {

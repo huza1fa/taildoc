@@ -313,8 +313,8 @@ func TestIPSetMembersApplyInOrder(t *testing.T) {
 		{"outside range", []string{"add 100.64.0.5-100.64.0.9"}, false, false},
 		{"host alias", []string{"add host:db"}, true, false},
 		{"missing alias", []string{"add host:nope"}, false, true},
-		{"unknown add before certain add", []string{"add autogroup:internet", "add 100.64.0.4"}, true, false},
-		{"unknown add leaves no answer", []string{"add autogroup:internet"}, false, true},
+		{"unknown add before certain add", []string{"add autogroup:shared", "add 100.64.0.4"}, true, false},
+		{"unknown add leaves no answer", []string{"add autogroup:shared"}, false, true},
 		{"unknown removal after add", []string{"add 100.64.0.0/24", "remove host:nope"}, false, true},
 		{"unknown removal of absent address", []string{"add 100.64.1.0/24", "remove host:nope"}, false, false},
 	}
@@ -331,5 +331,23 @@ func TestIPSetMembersApplyInOrder(t *testing.T) {
 				t.Errorf("allowed=%t indeterminate=%t, want %t/%t: %+v", got.Allowed, got.Indeterminate, c.allowed, c.unkn, got.Unsupported)
 			}
 		})
+	}
+}
+
+func TestInternetAutogroupNeverCoversTailnetDevices(t *testing.T) {
+	tn := &tailnet.Tailnet{HasAccessRules: true, Grants: []*tailnet.Grant{
+		{Sources: []string{"*"}, Destinations: []string{"autogroup:internet"}, IP: []string{"*"}},
+	}}
+	src := &tailnet.Device{Owner: "alice@example.com", Addresses: []string{"100.64.0.1"}}
+	for _, dst := range []*tailnet.Device{
+		{Tags: []string{"tag:db"}, Addresses: []string{"100.64.0.2"}},
+		{Addresses: []string{"100.64.0.2", "fd7a:115c:a1e0::2"}},
+	} {
+		if got := Evaluate(tn, Between(src, dst, "443", "tcp")); got.Allowed || got.Indeterminate {
+			t.Errorf("device %v: %+v, want denied", dst.Addresses, got)
+		}
+	}
+	if got := Evaluate(tn, Between(src, &tailnet.Device{Addresses: []string{"8.8.8.8"}}, "443", "tcp")); !got.Indeterminate {
+		t.Errorf("public address: %+v, want unknown", got)
 	}
 }

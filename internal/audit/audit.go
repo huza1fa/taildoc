@@ -83,7 +83,7 @@ var checkSummaries = map[string]string{
 	"stale-devices":           "Devices that have not connected recently",
 	"key-expiry":              "Expired, expiring, or non-expiring node keys",
 	"outdated-clients":        "Devices with a Tailscale update available",
-	"broad-grants":            "Access rules with wildcard destinations or all ports",
+	"broad-grants":            "Missing access rules, or rules with wildcard destinations or all ports",
 	"unapproved-routes":       "Advertised routes that are not enabled",
 	"single-exit-node":        "A single exit node with no redundancy",
 	"orphaned-tags":           "Tags without owners, or owners without tagged devices",
@@ -265,6 +265,9 @@ func checkOutdatedClients(t *tailnet.Tailnet) []Finding {
 }
 
 func checkBroadGrants(t *tailnet.Tailnet) []Finding {
+	if !t.HasAccessRules && len(t.Grants) == 0 {
+		return []Finding{defaultPolicyFinding(t)}
+	}
 	var out []Finding
 	for _, g := range t.Grants {
 		if g == nil || (!g.Legacy && len(g.IP) == 0) {
@@ -302,6 +305,28 @@ func checkBroadGrants(t *tailnet.Tailnet) []Finding {
 		}
 	}
 	return out
+}
+
+// defaultPolicyFinding covers a policy with neither acls nor grants. There is no
+// rule to inspect, but Tailscale's default for that policy is to allow everything.
+func defaultPolicyFinding(t *tailnet.Tailnet) Finding {
+	f := Finding{
+		Severity: High,
+		Subject:  "default-policy",
+		Title:    "No access rules: everything is allowed to everyone",
+		Detail:   "The policy defines neither acls nor grants, so Tailscale's default allow-all policy applies.",
+		Evidence: []string{"acls: not defined", "grants: not defined"},
+		Why:      "Any compromised device can reach every other device on every port.",
+		Next:     "Add explicit grants for the access you need. An empty grants list denies all traffic.",
+	}
+	if len(t.DefaultSrcPosture) > 0 {
+		f.Severity = Medium
+		f.Title = "No access rules: only device posture limits access"
+		f.Detail = "The policy defines neither acls nor grants. Its default source posture may limit access, but taildoc cannot evaluate posture."
+		f.Evidence = append(f.Evidence, "defaultSrcPosture: "+sortedJoin(t.DefaultSrcPosture))
+		f.Why = "Any device that meets the posture conditions may be able to reach every other device on every port."
+	}
+	return f
 }
 
 type destinationScope struct {

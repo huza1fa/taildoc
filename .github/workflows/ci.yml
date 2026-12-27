@@ -37,6 +37,25 @@ jobs:
         if: runner.os == 'Linux'
         run: go test ./... -race -covermode=atomic
 
+      # Installs the latest published release, in both PowerShell editions.
+      - name: Installer (Windows PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          TAILDOC_INSTALL_DIR: ${{ runner.temp }}\taildoc-ps5
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          & "$env:TAILDOC_INSTALL_DIR\taildoc.exe" version
+
+      - name: Installer (PowerShell 7)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAILDOC_INSTALL_DIR: ${{ runner.temp }}\taildoc-ps7
+        run: |
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          & "$env:TAILDOC_INSTALL_DIR\taildoc.exe" version
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

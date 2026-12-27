@@ -74,11 +74,7 @@ func printPlan(report plan.Report) {
 	}
 	fmt.Printf("\nPolicy changes (%d)\n", len(report.Changes))
 	for _, change := range report.Changes {
-		fmt.Printf("  %s: %s", change.Kind, terminalText(change.What))
-		if change.Detail != "" {
-			fmt.Printf(" — %s", terminalText(change.Detail))
-		}
-		fmt.Println()
+		fmt.Printf("  %s: %s\n", change.Kind, terminalText(change.Text()))
 	}
 	printImpact(report.Impact)
 	if len(report.Tests) > 0 {
@@ -104,5 +100,5 @@ func printPlan(report plan.Report) {
 // without adding surrounding quotes to otherwise readable text.
 func terminalText(s string) string {
 	quoted := strconv.Quote(s)
-	return quoted[1 : len(quoted)-1]
+	return strings.ReplaceAll(quoted[1:len(quoted)-1], `\"`, `"`)
 }

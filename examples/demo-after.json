@@ -23,6 +23,7 @@
   "Devices": [
     {
       "ID": "d-laptop",
+      "NodeID": "n-laptop",
       "Hostname": "laptop",
       "Name": "laptop.demo.ts.net",
       "Owner": "alice@example.com",
@@ -36,6 +37,7 @@
     },
     {
       "ID": "d-db",
+      "NodeID": "n-db",
       "Hostname": "db-prod",
       "Name": "db-prod.demo.ts.net",
       "Tags": [

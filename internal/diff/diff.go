@@ -16,6 +16,20 @@ type Change struct {
 	Kind   string `json:"kind"`
 	What   string `json:"what"`
 	Detail string `json:"detail,omitempty"`
+	// Summary is a readable form of changes whose What is a canonical key.
+	Summary string `json:"summary,omitempty"`
+}
+
+// Text returns the change as one readable line, without its Kind.
+func (c Change) Text() string {
+	switch {
+	case c.Summary != "":
+		return c.Summary
+	case c.Detail != "":
+		return c.What + " — " + c.Detail
+	default:
+		return c.What
+	}
 }
 
 // Diff compares oldT against newT. Changes are ordered: added first, then
@@ -216,11 +230,11 @@ func grantDetail(legacy bool) string {
 }
 
 func diffGrants(oldT, newT *tailnet.Tailnet) []Change {
-	countAndLegacy := func(t *tailnet.Tailnet) (map[string]int, map[string]bool) {
+	index := func(t *tailnet.Tailnet) (map[string]int, map[string]*tailnet.Grant) {
 		m := make(map[string]int)
-		leg := make(map[string]bool)
+		grants := make(map[string]*tailnet.Grant)
 		if t == nil {
-			return m, leg
+			return m, grants
 		}
 		for _, g := range t.Grants {
 			if g == nil {
@@ -228,20 +242,21 @@ func diffGrants(oldT, newT *tailnet.Tailnet) []Change {
 			}
 			canon := grantCanonical(g)
 			m[canon]++
-			leg[canon] = g.Legacy
+			grants[canon] = g
 		}
-		return m, leg
+		return m, grants
 	}
-	oldCounts, oldLegacy := countAndLegacy(oldT)
-	newCounts, newLegacy := countAndLegacy(newT)
+	oldCounts, oldGrants := index(oldT)
+	newCounts, newGrants := index(newT)
 	var changes []Change
 	for canon, n := range newCounts {
 		added := n - oldCounts[canon]
 		for i := 0; i < added; i++ {
 			changes = append(changes, Change{
-				Kind:   "added",
-				What:   "grant " + canon,
-				Detail: grantDetail(newLegacy[canon]),
+				Kind:    "added",
+				What:    "grant " + canon,
+				Detail:  grantDetail(newGrants[canon].Legacy),
+				Summary: GrantSummary(newGrants[canon]),
 			})
 		}
 	}
@@ -249,9 +264,10 @@ func diffGrants(oldT, newT *tailnet.Tailnet) []Change {
 		removed := n - newCounts[canon]
 		for i := 0; i < removed; i++ {
 			changes = append(changes, Change{
-				Kind:   "removed",
-				What:   "grant " + canon,
-				Detail: grantDetail(oldLegacy[canon]),
+				Kind:    "removed",
+				What:    "grant " + canon,
+				Detail:  grantDetail(oldGrants[canon].Legacy),
+				Summary: GrantSummary(oldGrants[canon]),
 			})
 		}
 	}
@@ -339,10 +355,10 @@ func diffPolicyControls(oldT, newT *tailnet.Tailnet) []Change {
 	changes = append(changes, diffRules("ssh rule", sshCanonical(old), sshCanonical(new))...)
 	changes = append(changes, diffRules("node attribute", nodeAttrCanonical(old), nodeAttrCanonical(new))...)
 	if old.Settings != nil && new.Settings != nil && *old.Settings != *new.Settings {
-		changes = append(changes, Change{Kind: "changed", What: "tailnet settings", Detail: fmt.Sprintf("%+v -> %+v", *old.Settings, *new.Settings)})
+		changes = append(changes, Change{Kind: "changed", What: "tailnet settings", Detail: fmt.Sprintf("%+v -> %+v", *old.Settings, *new.Settings), Summary: settingsSummary(*old.Settings, *new.Settings)})
 	}
 	if old.HasAccessRules != new.HasAccessRules {
-		changes = append(changes, Change{Kind: "changed", What: "access policy mode", Detail: fmt.Sprintf("explicit rules %t -> %t", old.HasAccessRules, new.HasAccessRules)})
+		changes = append(changes, Change{Kind: "changed", What: "access policy mode", Detail: fmt.Sprintf("explicit rules %t -> %t", old.HasAccessRules, new.HasAccessRules), Summary: "access policy mode: " + policyMode(old) + " -> " + policyMode(new)})
 	}
 	if !equalSet(old.DefaultSrcPosture, new.DefaultSrcPosture) {
 		changes = append(changes, Change{Kind: "changed", What: "default source posture", Detail: fmt.Sprintf("%s -> %s", joinSorted(old.DefaultSrcPosture), joinSorted(new.DefaultSrcPosture))})
@@ -350,37 +366,49 @@ func diffPolicyControls(oldT, newT *tailnet.Tailnet) []Change {
 	return changes
 }
 
-func sshCanonical(t *tailnet.Tailnet) []string {
-	var out []string
+func sshCanonical(t *tailnet.Tailnet) []rule {
+	var out []rule
 	for _, r := range t.SSHRules {
 		if r != nil {
-			out = append(out, strings.Join([]string{r.Action, joinSorted(r.Sources), joinSorted(r.Destinations), joinSorted(r.Users)}, "|"))
+			out = append(out, rule{
+				key:     strings.Join([]string{r.Action, joinSorted(r.Sources), joinSorted(r.Destinations), joinSorted(r.Users)}, "|"),
+				summary: fmt.Sprintf("%s: %s -> %s as %s", r.Action, list(r.Sources), list(r.Destinations), list(r.Users)),
+			})
 		}
 	}
 	return out
 }
 
-func nodeAttrCanonical(t *tailnet.Tailnet) []string {
-	var out []string
+func nodeAttrCanonical(t *tailnet.Tailnet) []rule {
+	var out []rule
 	for _, a := range t.NodeAttrs {
 		if a != nil {
-			out = append(out, joinSorted(a.Targets)+"|"+joinSorted(a.Attrs))
+			out = append(out, rule{
+				key:     joinSorted(a.Targets) + "|" + joinSorted(a.Attrs),
+				summary: fmt.Sprintf("%s for %s", list(a.Attrs), list(a.Targets)),
+			})
 		}
 	}
 	return out
 }
 
-func diffRules(kind string, old, new []string) []Change {
+// rule pairs the canonical form used for comparison with a readable one.
+type rule struct{ key, summary string }
+
+func diffRules(kind string, old, new []rule) []Change {
 	counts := map[string]int{}
+	summaries := map[string]string{}
 	for _, r := range old {
-		counts[r]--
+		counts[r.key]--
+		summaries[r.key] = r.summary
 	}
 	for _, r := range new {
-		counts[r]++
+		counts[r.key]++
+		summaries[r.key] = r.summary
 	}
 	var changes []Change
-	for rule, n := range counts {
-		change := Change{Kind: "added", What: kind + " " + rule}
+	for key, n := range counts {
+		change := Change{Kind: "added", What: kind + " " + key, Summary: kind + " " + summaries[key]}
 		if n < 0 {
 			change.Kind = "removed"
 			n = -n
