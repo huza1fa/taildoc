@@ -162,7 +162,7 @@ func TestPlanCLIReportsUnknownAndEscapesTerminalControls(t *testing.T) {
 }
 
 func TestPlanShellCompletions(t *testing.T) {
-	for _, shell := range []string{"bash", "zsh", "fish"} {
+	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
 		out := captureStdout(t, func() {
 			if code := Run([]string{"completion", shell}); code != 0 {
 				t.Fatalf("completion exit %d", code)

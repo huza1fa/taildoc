@@ -123,18 +123,5 @@ func printChanges(changes []diff.Change) {
 		fmt.Println("Snapshots are identical.")
 		return
 	}
-	for _, c := range changes {
-		prefix := "~"
-		switch c.Kind {
-		case "added":
-			prefix = "+"
-		case "removed":
-			prefix = "-"
-		}
-		if c.Detail != "" {
-			fmt.Printf("  %s %s — %s\n", prefix, c.What, c.Detail)
-		} else {
-			fmt.Printf("  %s %s\n", prefix, c.What)
-		}
-	}
+	writeChanges(os.Stdout, changes)
 }

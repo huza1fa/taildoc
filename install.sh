@@ -11,6 +11,11 @@ arch="$(uname -m)"
 case "$os" in
     Linux) os="linux" ;;
     Darwin) os="darwin" ;;
+    MINGW*|MSYS*|CYGWIN*)
+        echo "error: on Windows, run this in PowerShell instead:" >&2
+        echo "  irm https://raw.githubusercontent.com/$REPO/master/install.ps1 | iex" >&2
+        exit 1
+        ;;
     *)
         echo "error: unsupported OS '$os' — grab a binary from https://github.com/$REPO/releases" >&2
         exit 1

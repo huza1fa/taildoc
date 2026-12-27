@@ -65,6 +65,8 @@ func Run(args []string) int {
 		err = runDiff(ctx, args[1:])
 	case "plan":
 		err = runPlan(ctx, args[1:])
+	case "tighten":
+		err = runTighten(ctx, args[1:])
 	case "snapshot":
 		err = runSnapshot(ctx, args[1:])
 	case "graph":
@@ -135,9 +137,10 @@ func Run(args []string) int {
 
 // commandContext gives one-shot commands a bounded lifetime while allowing
 // watch to continue until the user interrupts it. auth waits on a person
-// creating a key, so it bounds only its own API calls.
+// creating a key, and tighten may stream a month of logs, so they bound only
+// their own API calls.
 func commandContext(base context.Context, command string) (context.Context, context.CancelFunc) {
-	if command == "watch" || command == "ui" || command == "auth" {
+	if command == "watch" || command == "ui" || command == "auth" || command == "tighten" {
 		return base, func() {}
 	}
 	return context.WithTimeout(base, 60*time.Second)
@@ -162,6 +165,7 @@ Commands:
   snapshot [--output file]            Save a tailnet snapshot to JSON
   diff [--impact] <old.json> [new.json]  Compare snapshots and optional access impact
   plan --snapshot FILE --policy FILE  Preview a replacement policy offline
+  tighten [--days N]                  Propose smaller rules from observed traffic
    graph                               Render grant relationships
        --format mermaid|dot                Diagram format (default mermaid)
        --output file                       Write to file instead of stdout
@@ -173,7 +177,7 @@ Commands:
       --prune N                           Keep only the newest N runs
   ui                                  Interactive terminal dashboard
       [--snapshot file]                   Browse a saved snapshot instead of live
-  completion <bash|zsh|fish>           Generate shell completion
+  completion <bash|zsh|fish|powershell>  Generate shell completion
   doctor [--check-api] [--collect]     Check local setup and optional API readiness
   watch [--interval 30s] [--once]      Follow live inventory changes until interrupted
 
@@ -192,6 +196,36 @@ More help:
 }
 
 var cmdHelp = map[string]string{
+	"tighten": `taildoc tighten — propose smaller access rules based on observed traffic
+
+Usage:
+  taildoc tighten [--days N] [--snapshot FILE] [--flows FILE]
+                  [--output text|json|policy]
+
+Compares each access rule with Tailscale's network flow logs, reports what was
+never used, and proposes rules that keep the traffic seen. Nothing is applied.
+
+Flow logs need a Premium or Enterprise plan, must be turned on in the admin
+console, and are kept for 30 days. The credentials need the logs:network:read
+scope. --flows reads a saved API response instead; with --snapshot, the command
+is then entirely offline.
+
+Each rule is reported as:
+  narrow      used, but allows more than was seen; a replacement is shown
+  unused      no traffic matched
+  redundant   more specific rules already allow all its traffic
+  unchanged   everything it lists was used
+  kept        cannot be judged (posture, via, app capabilities, unsupported
+              selectors), so it is carried over as it is
+
+The proposal never adds access, and every connection seen is replayed against
+it first. Logs do not show who opened a connection: when that is unclear, access
+is kept in both directions. Rarely used access may not appear, so review every
+removal.
+
+--output policy prints replacement acls and grants sections. Put them in a copy
+of your policy file, then check it with "taildoc plan".
+`,
 	"plan": `taildoc plan — preview a proposed replacement policy without applying it
 
 Usage:
@@ -367,12 +401,13 @@ read-only API calls and keeps no files. Press Ctrl-C to stop.
 	"completion": `taildoc completion — generate shell completion
 
 Usage:
-  taildoc completion <bash|zsh|fish>
+  taildoc completion <bash|zsh|fish|powershell>
 
 Examples:
   source <(taildoc completion bash)
   taildoc completion zsh > "${fpath[1]}/_taildoc"
   taildoc completion fish > ~/.config/fish/completions/taildoc.fish
+  taildoc completion powershell | Out-String | Invoke-Expression   # add to $PROFILE
 `,
 }
 

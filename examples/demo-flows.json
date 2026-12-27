@@ -1,0 +1,22 @@
+{
+  "logs": [
+    {
+      "nodeId": "n-laptop",
+      "logged": "2026-10-01T09:00:05Z",
+      "start": "2026-10-01T09:00:00Z",
+      "end": "2026-10-01T09:00:05Z",
+      "virtualTraffic": [
+        {"proto": 6, "src": "100.64.0.1:51514", "dst": "100.64.0.2:5432", "txPkts": 12, "txBytes": 1800, "rxPkts": 10, "rxBytes": 9200}
+      ]
+    },
+    {
+      "nodeId": "n-db",
+      "logged": "2026-10-19T11:30:05Z",
+      "start": "2026-10-19T11:30:00Z",
+      "end": "2026-10-19T11:30:05Z",
+      "virtualTraffic": [
+        {"proto": 6, "src": "100.64.0.2:5432", "dst": "100.64.0.1:51877", "txPkts": 8, "txBytes": 7400, "rxPkts": 9, "rxBytes": 1300}
+      ]
+    }
+  ]
+}

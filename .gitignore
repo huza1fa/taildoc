@@ -35,6 +35,8 @@ after.json
 current.json
 taildoc.db
 taildoc.db-*
+taildoc-demo.db
+taildoc-demo.db-*
 history.db
 history.db-*
 

@@ -241,6 +241,12 @@ func matchSelector(t *tailnet.Tailnet, sel string, req Request, source bool, vis
 			return unknown("autogroup:self is only supported as a destination")
 		}
 		return len(tags) == 0 && req.SourceLogin != "" && req.SourceLogin == login, true, nil
+	case sel == "autogroup:internet":
+		// Exit node traffic to public addresses, which never covers a tailnet device.
+		if !source && (login != "" || len(tags) > 0 || allTailscaleIPs(ips)) {
+			return false, true, nil
+		}
+		return unknown("autogroup selector is not supported")
 	case sel == "autogroup:tagged":
 		return len(tags) > 0, true, nil
 	case strings.HasPrefix(sel, "group:"):
@@ -358,6 +364,21 @@ func matchIPSetTarget(t *tailnet.Tailnet, target string, req Request, source boo
 		return false, true, nil
 	}
 	return matchSelector(t, target, req, source, visiting)
+}
+
+var tailscaleRanges = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("fd7a:115c:a1e0::/48"),
+}
+
+func allTailscaleIPs(ips []string) bool {
+	for _, ip := range ips {
+		addr, err := netip.ParseAddr(ip)
+		if err != nil || !(tailscaleRanges[0].Contains(addr) || tailscaleRanges[1].Contains(addr)) {
+			return false
+		}
+	}
+	return len(ips) > 0
 }
 
 func ipInRange(ip, start, end string) bool {

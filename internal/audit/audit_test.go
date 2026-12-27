@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func TestRunSortsFindingsBySeverity(t *testing.T) {
 }
 
 func TestRunEmptyTailnet(t *testing.T) {
-	if findings := Run(&tailnet.Tailnet{}); len(findings) != 0 {
+	if findings := Run(&tailnet.Tailnet{HasAccessRules: true}); len(findings) != 0 {
 		t.Errorf("expected no findings for empty tailnet, got %d: %+v", len(findings), findings)
 	}
 }
@@ -97,6 +98,31 @@ func TestCheckBroadGrants(t *testing.T) {
 	}
 	if findings[0].Severity != High || findings[0].Title != "Grant allows everything to everyone" {
 		t.Errorf("unexpected finding: %+v", findings[0])
+	}
+}
+
+func TestCheckBroadGrantsReportsDefaultAllowAll(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		t    *tailnet.Tailnet
+		want []Severity
+	}{
+		{"no rules", &tailnet.Tailnet{}, []Severity{High}},
+		{"no rules with posture", &tailnet.Tailnet{DefaultSrcPosture: []string{"posture:trusted"}}, []Severity{Medium}},
+		{"explicit deny all", &tailnet.Tailnet{HasAccessRules: true}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []Severity
+			for _, f := range RunFiltered(tc.t, []string{"broad-grants"}, nil) {
+				got = append(got, f.Severity)
+				if f.Subject != "default-policy" {
+					t.Errorf("subject = %q, want a stable identity", f.Subject)
+				}
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("severities = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

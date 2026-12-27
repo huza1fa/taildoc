@@ -73,10 +73,6 @@ func writeChanges(out io.Writer, changes []diff.Change) {
 		case "removed":
 			prefix = "-"
 		}
-		if change.Detail == "" {
-			fmt.Fprintf(out, "  %s %s\n", prefix, change.What)
-			continue
-		}
-		fmt.Fprintf(out, "  %s %s — %s\n", prefix, change.What, change.Detail)
+		fmt.Fprintf(out, "  %s %s\n", prefix, terminalText(change.Text()))
 	}
 }

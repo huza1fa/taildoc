@@ -8,13 +8,26 @@ anywhere except the Tailscale API.
 
 ## Install
 
-The install script fetches the latest GitHub release for Linux or macOS and
+On Linux and macOS, the install script fetches the latest GitHub release and
 verifies its SHA-256 checksum and keyless Sigstore signature. Install
 [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) first:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/huza1fa/taildoc/master/install.sh | sh
 ```
+
+On Windows, run this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/huza1fa/taildoc/master/install.ps1 | iex
+```
+
+It installs to `%LOCALAPPDATA%\Programs\taildoc` and adds that folder to your
+user `PATH`. Set `TAILDOC_INSTALL_DIR` to install elsewhere, or
+`TAILDOC_NO_MODIFY_PATH=1` to leave `PATH` alone. The SHA-256 checksum is always
+verified; the Sigstore signature is verified only when cosign is installed, and
+the script warns when it is not. Windows binaries are not code-signed, so Smart
+App Control or an organization policy may block them.
 
 Alternatively, download a platform archive from the
 [releases page](https://github.com/huza1fa/taildoc/releases). Releases include
@@ -45,7 +58,8 @@ taildoc only reads, so prefer a read-only OAuth client over an API key, which
 carries its creator's full permissions. Create one at
 <https://login.tailscale.com/admin/settings/oauth> with `all:read`, or with
 `devices:core:read`, `users:read`, and `policy_file:read` plus optionally
-`auth_keys:read` and `feature_settings:read`. API keys are created at
+`auth_keys:read` and `feature_settings:read`. `tighten` also needs
+`logs:network:read`. API keys are created at
 <https://login.tailscale.com/admin/settings/keys>. For automation, set
 `TS_ACCESS_TOKEN`; it takes precedence over stored credentials.
 
@@ -62,11 +76,12 @@ tailnet settings checks are skipped, and a `collection-gaps` finding says so.
 | `find <query>` / `show <resource>` | Quickly locate a resource, then drill into its ownership, routes, and related policy. Both support `--snapshot FILE` before the argument. |
 | `snapshot` / `diff [--impact] <old.json> [new.json]` | Save an inventory, compare snapshots, and explain gained/lost/uncertain packet access. |
 | `plan --snapshot FILE --policy FILE` | Preview a complete replacement HuJSON policy offline, showing policy differences, gained/lost/uncertain device access, and the result of its `tests` section. `--fail-on` turns it into a CI gate. |
+| `tighten` | Compare access rules with observed traffic and propose smaller ones (`--days`, `--snapshot`, `--flows`, `--output text\|json\|policy`). |
 | `graph` | Render grant relationships as Mermaid or DOT (`--format`, `--output`, `--snapshot`). |
 | `ui` | Search and sort devices, explain access between selected devices, browse findings and grants, and refresh data. |
 | `history` | Track new, ongoing, resolved, and reopened findings in SQLite; filter by status, severity, check, or time; `--prune` limits growth. |
 | `doctor` / `watch` | Check local/API readiness without exposing credentials, or follow live inventory changes (`--interval`, `--once`). |
-| `completion <bash\|zsh\|fish>` | Generate shell completion. |
+| `completion <bash\|zsh\|fish\|powershell>` | Generate shell completion. |
 | `auth login\|status\|logout` | Manage and verify local credentials. |
 
 Exit codes: `0` success, `1` error, `2` usage error, `3` when `audit` or `plan`
@@ -157,6 +172,45 @@ Without `--fail-on`, exit `0` means the preview completed, not that deployment i
 safe. Continue using [Tailscale's validation and policy tests](https://tailscale.com/kb/1306/gitops-acls-github)
 before deploying a policy.
 
+## Tighten rules to what is actually used
+
+```sh
+taildoc tighten
+taildoc tighten --output policy > proposed-rules.hujson
+taildoc tighten --snapshot saved.json --flows flows.json
+```
+
+`tighten` compares each access rule with Tailscale's
+[network flow logs](https://tailscale.com/kb/1219/network-flow-logs) and proposes
+rules that keep the traffic seen. It needs a Premium or Enterprise plan with flow
+logs turned on; Tailscale keeps them for 30 days. Nothing is applied. `--flows`
+reads a saved response of the flow log API, which with `--snapshot` makes the
+command entirely offline.
+
+| Status | Meaning |
+| --- | --- |
+| narrow | Used, but allows more than was seen. The replacement is shown. |
+| unused | No traffic matched. |
+| redundant | More specific rules already allow all its traffic. |
+| unchanged | Everything it lists was used. |
+| kept | Cannot be judged, so it is carried over as it is. |
+
+The proposal only ever narrows existing rules, and every connection seen under
+them is replayed against it before it is shown. Rules that depend on posture, `via`,
+application capabilities, or unsupported selectors are kept. Wildcards become the
+tags, users, and subnet routes seen behind them. A pair that used more than 20
+ports keeps the rule's own ports.
+
+**Absence from the logs is not proof that access is unneeded.** Rare access, such
+as emergency logins, may not appear, and Tailscale does not guarantee log
+delivery. Flow logs name the device that wrote the entry, not the one that opened
+the connection, so taildoc infers the direction and keeps both when it is unclear.
+Devices report their own logs, so a compromised one can make access look used,
+but it cannot cause access to be added.
+
+`--output policy` prints replacement `acls` and `grants` sections. Put them in a
+copy of your policy file and check it with `taildoc plan` before deploying.
+
 ## Finding history
 
 ```sh
@@ -203,11 +257,12 @@ The synthetic examples let you try everything without API credentials:
 go run ./cmd/taildoc explain --snapshot examples/demo-before.json laptop db-prod:443
 go run ./cmd/taildoc diff --impact examples/demo-before.json examples/demo-after.json
 go run ./cmd/taildoc plan --snapshot examples/demo-before.json --policy examples/demo-policy.hujson
+go run ./cmd/taildoc tighten --snapshot examples/demo-after.json --flows examples/demo-flows.json
 go run ./cmd/taildoc ui --snapshot examples/demo-after.json
 
-go run ./cmd/taildoc history --db /tmp/taildoc-demo.db --record --snapshot examples/demo-before.json
-go run ./cmd/taildoc history --db /tmp/taildoc-demo.db --record --snapshot examples/demo-after.json
-go run ./cmd/taildoc history --db /tmp/taildoc-demo.db
+go run ./cmd/taildoc history --db taildoc-demo.db --record --snapshot examples/demo-before.json
+go run ./cmd/taildoc history --db taildoc-demo.db --record --snapshot examples/demo-after.json
+go run ./cmd/taildoc history --db taildoc-demo.db
 ```
 
 ## CI
@@ -215,7 +270,7 @@ go run ./cmd/taildoc history --db /tmp/taildoc-demo.db
 Use JSON, Markdown, or SARIF for automation. A minimal GitHub Actions gate:
 
 ```yaml
-- run: go install github.com/huza1fa/taildoc/cmd/taildoc@v1.3.0
+- run: go install github.com/huza1fa/taildoc/cmd/taildoc@v1.4.0
 - name: Audit tailnet
   env:
     TS_ACCESS_TOKEN: ${{ secrets.TS_API_KEY }}
@@ -238,7 +293,7 @@ To gate policy pull requests, compare a proposal with a saved snapshot:
 ## Security
 
 - Credentials are sent only to `api.tailscale.com` through the official SDK; no telemetry or third-party endpoints.
-- Stored credentials default to `taildoc/config.json` in the user config directory (`~/.config` on Linux), or `TAILDOC_CONFIG`, with `0600` file permissions. The default directory is kept at `0700`; the parent of a custom `TAILDOC_CONFIG` path is left as it is.
+- Stored credentials default to `taildoc/config.json` in the user config directory (`~/.config` on Linux, `%AppData%` on Windows), or `TAILDOC_CONFIG`, with `0600` file permissions. The default directory is kept at `0700`; the parent of a custom `TAILDOC_CONFIG` path is left as it is.
 - Snapshots hold auth key metadata, such as descriptions and expiry, but never the key itself. They do reveal tailnet topology and policy, so they are written with `0600` permissions.
 - Credentials are checked with a read-only API call before saving. Interactive input is masked; scripts should pipe secrets to `--apikey-stdin` or `--oauth-client-secret-stdin`, never use command-line secrets.
 
@@ -254,7 +309,7 @@ govulncheck, on Linux, macOS, and Windows as applicable.
 
 The implementation lives under `internal/`: `collector` builds a normalized
 model, `policy` powers `explain`, `audit` renders findings, and `snapshot`,
-`diff`, `plan`, `graph`, and `history` provide the corresponding workflows. `cmd/taildoc`
+`diff`, `plan`, `tighten`, `graph`, and `history` provide the corresponding workflows. `cmd/taildoc`
 is the binary entry point.
 
 ## License
